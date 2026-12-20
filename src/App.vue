@@ -1,6 +1,22 @@
 <template>
   <div class="archive-shell">
-    <!-- Top Medieval Archive Navigation -->
+    <!-- Subtle Ambient Golden Dust Motes in Upper Library Glow -->
+    <div class="ambient-dust-layer" aria-hidden="true">
+      <span
+        v-for="mote in dustMotes"
+        :key="mote.id"
+        class="dust-mote"
+        :style="{
+          left: mote.left,
+          width: mote.size,
+          height: mote.size,
+          animationDuration: mote.duration,
+          animationDelay: mote.delay
+        }"
+      ></span>
+    </div>
+
+    <!-- Top Modern Obsidian-Glass Archive Navigation -->
     <header class="archive-navbar">
       <div class="navbar-inner">
         <router-link to="/" class="brand-crest">
@@ -126,18 +142,14 @@
       </div>
     </header>
 
-    <!-- Main Content Container -->
+    <!-- Main Content Container with Smooth Route Transition -->
     <main class="archive-main">
-      <router-view />
+      <router-view v-slot="{ Component }">
+        <transition name="folio-fade" mode="out-in">
+          <component :is="Component" />
+        </transition>
+      </router-view>
     </main>
-
-    <!-- Footer -->
-    <footer class="archive-footer">
-      <span>
-        <i class="fas fa-scroll" style="color: var(--gold-accent); margin-right: 0.35rem;"></i>
-        {{ t('app.footerQuote') }}
-      </span>
-    </footer>
   </div>
 </template>
 
@@ -149,6 +161,21 @@ import { t } from './i18n/index.js';
 
 const router = useRouter();
 const mobileMenuOpen = ref(false);
+
+const dustMotes = [
+  { id: 1, left: '8%', size: '4px', duration: '14s', delay: '0s' },
+  { id: 2, left: '16%', size: '3px', duration: '18s', delay: '2s' },
+  { id: 3, left: '24%', size: '5px', duration: '16s', delay: '4s' },
+  { id: 4, left: '33%', size: '3px', duration: '21s', delay: '1s' },
+  { id: 5, left: '42%', size: '4px', duration: '15s', delay: '5s' },
+  { id: 6, left: '51%', size: '3px', duration: '19s', delay: '3s' },
+  { id: 7, left: '60%', size: '5px', duration: '17s', delay: '6s' },
+  { id: 8, left: '68%', size: '3px', duration: '20s', delay: '2.5s' },
+  { id: 9, left: '77%', size: '4px', duration: '15.5s', delay: '4.5s' },
+  { id: 10, left: '85%', size: '3px', duration: '18.5s', delay: '1.5s' },
+  { id: 11, left: '92%', size: '4px', duration: '16.5s', delay: '3.5s' },
+  { id: 12, left: '46%', size: '2.5px', duration: '22s', delay: '7s' }
+];
 
 async function logout() {
   try {

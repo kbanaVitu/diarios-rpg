@@ -16,53 +16,71 @@
     </div>
 
     <template v-else-if="table">
-      <!-- Table Header Banner -->
-      <section class="page-folio-header">
-        <div>
-          <div class="page-folio-kicker">
-            <router-link to="/tables" style="color: var(--ink-muted);">{{ t('nav.myTables') }}</router-link>
-            <span>/</span>
-            <span>{{ table.system }}</span>
-            <span>•</span>
-            <span>{{ table.era_label }}</span>
-          </div>
-          <h1 class="page-folio-title">{{ table.name }}</h1>
-          <p class="page-folio-subtitle">{{ table.description || t('tableDetail.noLoreText') }}</p>
+      <!-- Open Cardless Centered Gothic Table Hero -->
+      <section class="table-hero-open" @click="showMoreMenu = false">
+        <!-- Three-Dots Menu for Table Details & Settings -->
+        <div class="table-more-wrapper" @click.stop>
+          <button
+            type="button"
+            class="table-more-btn"
+            aria-label="Opções da mesa"
+            title="Opções da mesa"
+            @click="showMoreMenu = !showMoreMenu"
+          >
+            <i class="fas fa-ellipsis-vertical"></i>
+          </button>
 
-          <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem;">
-            <span class="badge-seal" :class="{ 'badge-owner': table.is_owner }">
-              <i :class="table.is_owner ? 'fas fa-crown' : 'fas fa-users'"></i>
-              {{ table.is_owner ? t('tableDetail.youAreOwner') : t('tableDetail.sharedAccessBadge') }}
-            </span>
-            <span class="badge-seal">
-              <i class="fas fa-user-tie"></i> {{ t('tableDetail.ownerLabel') }}
-              {{ owner?.display_name }} (@{{ owner?.username }})
-            </span>
-            <span class="badge-seal badge-status-active">
-              {{ t('tableDetail.statusLabel', { status: formatTableStatus(table.status) }) }}
-            </span>
+          <div v-if="showMoreMenu" class="table-more-dropdown" role="menu">
+            <button
+              type="button"
+              class="table-more-item"
+              role="menuitem"
+              @click="openTableDetails"
+            >
+              <i class="fas fa-scroll"></i>
+              <span>Ver detalhes da mesa</span>
+            </button>
+            <button
+              v-if="table.is_owner"
+              type="button"
+              class="table-more-item"
+              role="menuitem"
+              @click="openEditFromMenu"
+            >
+              <i class="fas fa-sliders"></i>
+              <span>{{ t('tableDetail.editCharterBtn') }}</span>
+            </button>
           </div>
         </div>
 
-        <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
-          <button type="button" class="btn-archive" @click="showCharModal = true">
+        <div class="table-hero-kicker">
+          <router-link to="/tables">{{ t('nav.myTables') }}</router-link>
+          <span>•</span>
+          <span>{{ table.system }}</span>
+        </div>
+
+        <h1 class="table-hero-title-gothic">{{ table.name }}</h1>
+
+        <p v-if="table.description" class="table-hero-subtitle">
+          {{ table.description }}
+        </p>
+
+        <div v-if="table.is_owner" class="table-owner-tag">
+          <span>{{ t('tableDetail.youAreOwner') }}</span>
+        </div>
+
+        <div class="table-hero-actions">
+          <button type="button" class="btn-gilded-ghost" @click="showCharModal = true">
             <i class="fas fa-user-plus"></i> {{ t('tableDetail.createCharacterBtn') }}
           </button>
+          <span v-if="writableCharacters.length > 0" class="table-hero-action-sep" aria-hidden="true">•</span>
           <button
             v-if="writableCharacters.length > 0"
             type="button"
-            class="btn-archive btn-crimson"
+            class="btn-gilded-ghost"
             @click="showDiaryModal = true"
           >
             <i class="fas fa-feather-pointed"></i> {{ t('tableDetail.newChronicleBtn') }}
-          </button>
-          <button
-            v-if="table.is_owner"
-            type="button"
-            class="btn-archive btn-parchment"
-            @click="showEditTableModal = true"
-          >
-            <i class="fas fa-sliders"></i> {{ t('tableDetail.editCharterBtn') }}
           </button>
         </div>
       </section>
@@ -118,6 +136,12 @@
             <div>
               <div class="form-label">{{ t('tableDetail.createdOnLabel') }}</div>
               <div>{{ formatArchiveDate(table.created_at) }}</div>
+            </div>
+            <div>
+              <div class="form-label">Status</div>
+              <div>
+                <span class="badge-seal badge-status-active">{{ formatTableStatus(table.status) }}</span>
+              </div>
             </div>
           </div>
 
@@ -468,7 +492,12 @@
 
             <!-- Diary Entry Title, Optional Illustration & Excerpt Preview -->
             <h4 class="chronicle-entry-title" style="margin-bottom: 0.45rem;">{{ entry.title }}</h4>
-            <div v-if="entry.image_url" class="diary-image-frame diary-image-compact">
+            <div
+              v-if="entry.image_url"
+              class="diary-image-frame diary-image-compact diary-image-clickable"
+              title="Clique para ampliar a imagem"
+              @click.stop="lightboxImage = { src: entry.image_url, caption: entry.title }"
+            >
               <img :src="entry.image_url" :alt="entry.title" loading="lazy" />
             </div>
             <div class="timeline-entry-excerpt">{{ getExcerpt(entry.content) }}</div>
@@ -545,6 +574,13 @@
       @close="editingEntry = null"
       @saved="onDiarySaved"
     />
+
+    <ImageLightbox
+      v-if="lightboxImage"
+      :src="lightboxImage.src"
+      :caption="lightboxImage.caption"
+      @close="lightboxImage = null"
+    />
   </div>
 </template>
 
@@ -562,6 +598,7 @@ import TableModal from '../components/TableModal.vue';
 import CharacterModal from '../components/CharacterModal.vue';
 import DiaryModal from '../components/DiaryModal.vue';
 import DiaryReaderModal from '../components/DiaryReaderModal.vue';
+import ImageLightbox from '../components/ImageLightbox.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -595,8 +632,20 @@ const timelineDateFilter = ref('');
 const showEditTableModal = ref(false);
 const showCharModal = ref(false);
 const showDiaryModal = ref(false);
+const showMoreMenu = ref(false);
 const selectedEntry = ref(null);
 const editingEntry = ref(null);
+const lightboxImage = ref(null);
+
+function openTableDetails() {
+  showMoreMenu.value = false;
+  selectTab('overview');
+}
+
+function openEditFromMenu() {
+  showMoreMenu.value = false;
+  showEditTableModal.value = true;
+}
 
 const writableCharacters = computed(() =>
   characters.value.filter((c) => c.can_write_diary)

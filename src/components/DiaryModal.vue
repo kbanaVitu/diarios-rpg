@@ -67,17 +67,29 @@
 
         <div class="form-group">
           <label class="form-label" for="diary-image">{{ t('modals.diary.imageLabel') }}</label>
+          <div
+            :class="['diary-dropzone', { dragging: isDragging }]"
+            @click="fileInputRef?.click()"
+            @dragover.prevent="isDragging = true"
+            @dragleave.prevent="isDragging = false"
+            @drop.prevent="onFileDrop"
+          >
+            <i class="fas fa-image diary-dropzone-icon"></i>
+            <span class="diary-dropzone-text">
+              {{ selectedFile ? selectedFile.name : 'Arraste uma imagem aqui ou clique para selecionar' }}
+            </span>
+            <span class="diary-dropzone-sub">
+              {{ isEditing ? t('modals.diary.imageHintEdit') : t('modals.diary.imageHintCreate') }}
+            </span>
+          </div>
           <input
             id="diary-image"
             ref="fileInputRef"
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif"
-            class="form-input"
+            style="display: none;"
             @change="onFileSelect"
           />
-          <div class="form-hint">
-            {{ isEditing ? t('modals.diary.imageHintEdit') : t('modals.diary.imageHintCreate') }}
-          </div>
 
           <div v-if="previewUrl" class="diary-modal-image-preview">
             <img :src="previewUrl" alt="Pré-visualização da imagem do diário" />
@@ -184,6 +196,7 @@ const fileInputRef = ref(null);
 const selectedFile = ref(null);
 const localPreviewUrl = ref('');
 const removeImage = ref(false);
+const isDragging = ref(false);
 const submitting = ref(false);
 const errorMsg = ref('');
 
@@ -200,13 +213,25 @@ function revokeLocalPreview() {
   }
 }
 
-function onFileSelect(e) {
-  const file = e.target.files && e.target.files[0];
+function applyFile(file) {
   revokeLocalPreview();
   selectedFile.value = file || null;
   if (file) {
     removeImage.value = false;
     localPreviewUrl.value = URL.createObjectURL(file);
+  }
+}
+
+function onFileSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  applyFile(file);
+}
+
+function onFileDrop(e) {
+  isDragging.value = false;
+  const file = e.dataTransfer?.files && e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    applyFile(file);
   }
 }
 

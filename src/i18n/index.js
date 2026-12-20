@@ -111,7 +111,7 @@ export const ptBR = {
   tableDetail: {
     loading: 'Abrindo registros da mesa de RPG...',
     backToTables: 'Voltar para Mesas de RPG',
-    youAreOwner: 'Você é o Criador da Mesa',
+    youAreOwner: 'Você é o Mestre',
     sharedAccessBadge: 'Acesso Compartilhado do Grupo',
     ownerLabel: 'Criador(a):',
     statusLabel: 'Status: {status}',

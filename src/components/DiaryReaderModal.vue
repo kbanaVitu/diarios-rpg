@@ -54,11 +54,23 @@
         </div>
       </div>
 
-      <div v-if="entry.image_url" class="diary-image-frame">
+      <div
+        v-if="entry.image_url"
+        class="diary-image-frame diary-image-clickable"
+        title="Clique para ampliar a imagem"
+        @click="lightboxOpen = true"
+      >
         <img :src="entry.image_url" :alt="entry.title" />
       </div>
 
       <div class="chronicle-body-text" style="padding: 0.5rem 0.25rem 1.5rem;">{{ entry.content }}</div>
+
+      <ImageLightbox
+        v-if="lightboxOpen && entry.image_url"
+        :src="entry.image_url"
+        :caption="entry.title"
+        @close="lightboxOpen = false"
+      />
 
       <div
         style="
@@ -91,9 +103,13 @@
 </template>
 
 <script setup>
+import { ref } from 'vue';
 import CharacterAvatar from './CharacterAvatar.vue';
+import ImageLightbox from './ImageLightbox.vue';
 import { formatArchiveDateTime } from '../services/api.js';
 import { t } from '../i18n/index.js';
+
+const lightboxOpen = ref(false);
 
 defineProps({
   entry: {
