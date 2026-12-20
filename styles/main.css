@@ -894,6 +894,62 @@ a:hover {
   font-weight: 700;
 }
 
+/* Diary Entry Illustrations / Images */
+.diary-image-frame {
+  margin: 0.85rem 0 1.25rem;
+  padding: 0.5rem;
+  background: rgba(227, 210, 180, 0.45);
+  border: 1px solid var(--parchment-border-dark);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px 4px rgba(45, 31, 18, 0.08);
+  text-align: center;
+}
+
+.diary-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 460px;
+  width: auto;
+  height: auto;
+  margin: 0 auto;
+  border-radius: calc(var(--radius-sm) - 2px);
+  object-fit: contain;
+}
+
+.diary-image-frame.diary-image-compact img {
+  max-height: 300px;
+}
+
+.diary-image-frame.diary-image-thumb {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.35rem;
+}
+
+.diary-image-frame.diary-image-thumb img {
+  max-height: 180px;
+  width: 100%;
+  object-fit: cover;
+}
+
+.diary-modal-image-preview {
+  margin-top: 0.75rem;
+  padding: 0.65rem;
+  background: rgba(227, 210, 180, 0.4);
+  border: 1px solid var(--parchment-border-dark);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.diary-modal-image-preview img {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  object-fit: contain;
+}
+
 /* Modals */
 .modal-backdrop-archive {
   position: fixed;

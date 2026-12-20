@@ -54,6 +54,10 @@
         </div>
       </div>
 
+      <div v-if="entry.image_url" class="diary-image-frame">
+        <img :src="entry.image_url" :alt="entry.title" />
+      </div>
+
       <div class="chronicle-body-text" style="padding: 0.5rem 0.25rem 1.5rem;">{{ entry.content }}</div>
 
       <div

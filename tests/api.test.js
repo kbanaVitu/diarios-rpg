@@ -3,7 +3,7 @@ import request from 'supertest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { initDb, getDb, closeDb } from '../server/db.js';
+import { initDb, getDb, closeDb, migrateSchemaSync } from '../server/db.js';
 import { createApp } from '../server/app.js';
 
 const tmpUploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-diaries-avatars-'));
@@ -478,5 +478,155 @@ describe('RPG Diaries Global Visibility, Ownership Security & Campaign Timeline 
     expect(() => {
       db.prepare('UPDATE diary_entries SET author_id = ? WHERE id = ?').run(userB.user.id, entry1Id);
     }).toThrow(/Diary entry ownership and character association cannot be modified/);
+  });
+
+  it('6. Supports adding, preserving, replacing, and removing images on new and legacy diary entries (backward compatible)', async () => {
+    const owner = await registerUser('img_owner', 'img_owner@rpg.local', 'Image Owner');
+    const other = await registerUser('img_other', 'img_other@rpg.local', 'Image Other');
+
+    const tableRes = await request(app)
+      .post('/api/tables')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Illustrated Chronicles' });
+    const tableId = tableRes.body.table.id;
+
+    const charRes = await request(app)
+      .post('/api/characters')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        table_id: tableId,
+        name: 'Kael the Cartographer',
+        race: 'Human',
+        class: 'Ranger',
+        gender: 'Male'
+      });
+    const charId = charRes.body.character.id;
+
+    // 1. Create a diary entry WITHOUT an image (simulating an old/legacy entry)
+    const legacyRes = await request(app)
+      .post('/api/diaries')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        character_id: charId,
+        title: 'Old Entry Without Image',
+        content: 'Written before images were supported.'
+      });
+    expect(legacyRes.status).toBe(201);
+    expect(legacyRes.body.entry.image_url).toBeNull();
+    const legacyId = legacyRes.body.entry.id;
+
+    // 2. Non-owner cannot add an image to owner's legacy diary entry
+    const unauthAttach = await request(app)
+      .put(`/api/diaries/${legacyId}`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .field('title', 'Old Entry Without Image')
+      .field('content', 'Written before images were supported.')
+      .attach('image', VALID_PNG_BUFFER, {
+        filename: 'unauth.png',
+        contentType: 'image/png'
+      });
+    expect(unauthAttach.status).toBe(403);
+
+    // 3. Owner edits the old entry to ADD an image
+    const attachRes = await request(app)
+      .put(`/api/diaries/${legacyId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .field('title', 'Old Entry Now Illustrated')
+      .field('content', 'Written before images were supported, now with a map!')
+      .attach('image', VALID_PNG_BUFFER, {
+        filename: 'map.png',
+        contentType: 'image/png'
+      });
+    expect(attachRes.status).toBe(200);
+    expect(attachRes.body.entry.title).toBe('Old Entry Now Illustrated');
+    expect(attachRes.body.entry.image_url).toMatch(/^\/uploads\/avatars\/diary-.*\.png$/);
+    const attachedImageUrl = attachRes.body.entry.image_url;
+
+    // Verify image appears in the campaign timeline and is fetchable
+    const timelineRes = await request(app)
+      .get(`/api/tables/${tableId}/timeline`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(timelineRes.status).toBe(200);
+    expect(timelineRes.body.timeline[0].image_url).toBe(attachedImageUrl);
+
+    const imgFetch = await request(app).get(attachedImageUrl);
+    expect(imgFetch.status).toBe(200);
+    expect(imgFetch.headers['content-type']).toMatch(/image\/png/);
+
+    // 4. Editing text via JSON without sending image preserves the existing image_url
+    const textOnlyEdit = await request(app)
+      .put(`/api/diaries/${legacyId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        title: 'Old Entry Still Illustrated',
+        content: 'Updated text only.'
+      });
+    expect(textOnlyEdit.status).toBe(200);
+    expect(textOnlyEdit.body.entry.image_url).toBe(attachedImageUrl);
+
+    // 5. Rejects spoofed non-image file
+    const fakeBuffer = Buffer.from('<script>alert(1)</script>', 'utf-8');
+    const spoofRes = await request(app)
+      .put(`/api/diaries/${legacyId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .field('title', 'Spoof Attempt')
+      .field('content', 'Trying invalid file.')
+      .attach('image', fakeBuffer, {
+        filename: 'fake.png',
+        contentType: 'image/png'
+      });
+    expect(spoofRes.status).toBe(400);
+
+    // 6. Owner removes the image via remove_image=true
+    const removeImgRes = await request(app)
+      .put(`/api/diaries/${legacyId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .field('title', 'Old Entry Image Removed')
+      .field('content', 'Back to text only.')
+      .field('remove_image', 'true');
+    expect(removeImgRes.status).toBe(200);
+    expect(removeImgRes.body.entry.image_url).toBeNull();
+
+    // 7. Creating a brand-new diary entry with an image in Vercel/Turso mode stores Data URL
+    process.env.VERCEL = '1';
+    try {
+      const newWithImg = await request(app)
+        .post('/api/diaries')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .field('character_id', String(charId))
+        .field('title', 'Cloud Illustrated Entry')
+        .field('content', 'Saved with Data URL for Vercel Serverless.')
+        .attach('image', VALID_PNG_BUFFER, {
+          filename: 'scene.png',
+          contentType: 'image/png'
+        });
+      expect(newWithImg.status).toBe(201);
+      expect(newWithImg.body.entry.image_url).toMatch(/^data:image\/png;base64,/);
+    } finally {
+      delete process.env.VERCEL;
+    }
+
+    // 8. Verify backward-compatible migration adds image_url to a legacy diary_entries table
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const legacyDb = new DatabaseSync(':memory:');
+    legacyDb.exec(`
+      CREATE TABLE diary_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        character_id INTEGER NOT NULL,
+        author_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        session_label TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO diary_entries (character_id, author_id, title, content)
+      VALUES (1, 1, 'Legacy Row', 'Existing content');
+    `);
+    migrateSchemaSync(legacyDb);
+    // Calling a second time must be idempotent
+    migrateSchemaSync(legacyDb);
+    const migratedRow = legacyDb.prepare('SELECT id, title, image_url FROM diary_entries WHERE id = 1').get();
+    expect(migratedRow.title).toBe('Legacy Row');
+    expect(migratedRow.image_url).toBeNull();
+    legacyDb.close();
   });
 });

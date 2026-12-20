@@ -466,8 +466,11 @@
               </div>
             </div>
 
-            <!-- Diary Entry Title & Excerpt Preview -->
+            <!-- Diary Entry Title, Optional Illustration & Excerpt Preview -->
             <h4 class="chronicle-entry-title" style="margin-bottom: 0.45rem;">{{ entry.title }}</h4>
+            <div v-if="entry.image_url" class="diary-image-frame diary-image-compact">
+              <img :src="entry.image_url" :alt="entry.title" loading="lazy" />
+            </div>
             <div class="timeline-entry-excerpt">{{ getExcerpt(entry.content) }}</div>
 
             <!-- Feed Item Footer: Read Complete Entry + Owner-Only Edit/Delete Actions -->

@@ -279,6 +279,10 @@
 
               <h3 style="margin: 0 0 0.35rem; font-size: 1.2rem;">{{ entry.title }}</h3>
 
+              <div v-if="entry.image_url" class="diary-image-frame diary-image-thumb">
+                <img :src="entry.image_url" :alt="entry.title" loading="lazy" />
+              </div>
+
               <p
                 style="
                   margin: 0 0 0.8rem;

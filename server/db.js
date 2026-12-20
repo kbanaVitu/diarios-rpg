@@ -107,6 +107,7 @@ export const SCHEMA_SQL = `
     title TEXT NOT NULL,
     content TEXT NOT NULL,
     session_label TEXT NOT NULL DEFAULT '',
+    image_url TEXT DEFAULT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE,
@@ -347,6 +348,7 @@ export function initDb(customPath = null) {
   db.exec('PRAGMA journal_mode = WAL;');
 
   createSchema(db);
+  migrateSchemaSync(db);
   purgeDemoData(db);
 
   dbInstance = db;
@@ -375,6 +377,7 @@ export async function ensureDbReady() {
   if (!tursoInitPromise) {
     tursoInitPromise = (async () => {
       await db.exec('PRAGMA foreign_keys = ON;\n' + SCHEMA_SQL);
+      await migrateSchemaAsync(db);
       return db;
     })().catch((err) => {
       tursoInitPromise = null;
@@ -399,6 +402,31 @@ export function closeDb() {
 
 export function createSchema(db) {
   return db.exec(SCHEMA_SQL);
+}
+
+/**
+ * Backward-compatible schema migrations for existing local SQLite databases.
+ * Safely adds diary_entries.image_url if it does not exist yet.
+ */
+export function migrateSchemaSync(db) {
+  if (db.isTurso) return;
+  const cols = db.prepare('PRAGMA table_info(diary_entries)').all();
+  const hasImageUrl = cols.some((col) => col.name === 'image_url');
+  if (!hasImageUrl) {
+    db.exec('ALTER TABLE diary_entries ADD COLUMN image_url TEXT DEFAULT NULL;');
+  }
+}
+
+/**
+ * Backward-compatible schema migrations for existing Turso Cloud databases.
+ * Safely adds diary_entries.image_url if it does not exist yet.
+ */
+export async function migrateSchemaAsync(db) {
+  const cols = await db.prepare('PRAGMA table_info(diary_entries)').all();
+  const hasImageUrl = cols.some((col) => col.name === 'image_url');
+  if (!hasImageUrl) {
+    await db.exec('ALTER TABLE diary_entries ADD COLUMN image_url TEXT DEFAULT NULL;');
+  }
 }
 
 /**

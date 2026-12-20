@@ -357,6 +357,10 @@
                 </div>
               </div>
 
+              <div v-if="entry.image_url" class="diary-image-frame diary-image-compact">
+                <img :src="entry.image_url" :alt="entry.title" loading="lazy" />
+              </div>
+
               <div class="chronicle-body-text">{{ entry.content }}</div>
             </article>
           </div>

@@ -17,7 +17,10 @@ import {
   getUploadDir,
   singleAvatarUpload,
   saveVerifiedAvatar,
-  removeAvatarIfLocal
+  removeAvatarIfLocal,
+  singleImageUpload,
+  saveVerifiedImage,
+  removeImageIfLocal
 } from './uploads.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -71,6 +74,7 @@ function formatDiaryEntry(row, currentUserId = null) {
     title: row.title,
     content: row.content,
     session_label: row.session_label || '',
+    image_url: row.image_url || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     is_owner: isAuthor,
@@ -666,6 +670,17 @@ export function createApp() {
       removeAvatarIfLocal(c.avatar_url);
     }
 
+    const diaryImgs = await db
+      .prepare(
+        `SELECT d.image_url FROM diary_entries d
+         JOIN characters c ON c.id = d.character_id
+         WHERE c.table_id = ? AND d.image_url IS NOT NULL`
+      )
+      .all(tableId);
+    for (const d of diaryImgs) {
+      removeImageIfLocal(d.image_url);
+    }
+
     await db.prepare('DELETE FROM rpg_tables WHERE id = ?').run(tableId);
     return res.json({ message: 'A mesa de RPG e suas crônicas foram excluídas.' });
   });
@@ -1249,6 +1264,13 @@ export function createApp() {
       removeAvatarIfLocal(existing.avatar_url);
     }
 
+    const diaryImgs = await db
+      .prepare('SELECT image_url FROM diary_entries WHERE character_id = ? AND image_url IS NOT NULL')
+      .all(charId);
+    for (const d of diaryImgs) {
+      removeImageIfLocal(d.image_url);
+    }
+
     await db.prepare('DELETE FROM characters WHERE id = ?').run(charId);
     return res.json({ message: 'Personagem e seus registros de diário foram excluídos.' });
   });
@@ -1366,7 +1388,7 @@ export function createApp() {
     });
   });
 
-  app.post('/api/diaries', requireAuth, async (req, res) => {
+  app.post('/api/diaries', requireAuth, singleImageUpload('image'), async (req, res) => {
     const db = getDb();
     const { character_id, title, content, session_label } = req.body || {};
 
@@ -1400,12 +1422,21 @@ export function createApp() {
       return res.status(400).json({ error: 'O conteúdo do registro de diário não pode ficar vazio.' });
     }
 
+    let imageUrl = null;
+    if (req.file && req.file.buffer) {
+      try {
+        imageUrl = saveVerifiedImage(req.file.buffer, 'diary');
+      } catch (err) {
+        return res.status(err.status || 400).json({ error: err.message });
+      }
+    }
+
     const result = await db
       .prepare(
-        `INSERT INTO diary_entries (character_id, author_id, title, content, session_label)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO diary_entries (character_id, author_id, title, content, session_label, image_url)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .run(charId, req.user.id, cleanTitle, cleanContent, cleanSession);
+      .run(charId, req.user.id, cleanTitle, cleanContent, cleanSession, imageUrl);
 
     await db
       .prepare(`UPDATE characters SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
@@ -1442,7 +1473,7 @@ export function createApp() {
     });
   });
 
-  app.put('/api/diaries/:id', requireAuth, async (req, res) => {
+  app.put('/api/diaries/:id', requireAuth, singleImageUpload('image'), async (req, res) => {
     const db = getDb();
     const entryId = Number(req.params.id);
 
@@ -1467,7 +1498,7 @@ export function createApp() {
       return res.status(403).json({ error: 'Apenas o autor deste registro de diário pode editá-lo.' });
     }
 
-    const { title, content, session_label } = req.body || {};
+    const { title, content, session_label, remove_image } = req.body || {};
     const nextTitle = title !== undefined ? String(title).trim() : existing.title;
     const nextContent = content !== undefined ? String(content).trim() : existing.content;
     const nextSession = session_label !== undefined ? String(session_label).trim() : existing.session_label;
@@ -1476,13 +1507,35 @@ export function createApp() {
       return res.status(400).json({ error: 'O título e o conteúdo do registro não podem ficar vazios.' });
     }
 
+    let nextImageUrl = existing.image_url || null;
+    const shouldRemoveImage =
+      remove_image === true || remove_image === 'true' || remove_image === '1';
+
+    if (req.file && req.file.buffer) {
+      let uploadedUrl;
+      try {
+        uploadedUrl = saveVerifiedImage(req.file.buffer, `diary-${entryId}`);
+      } catch (err) {
+        return res.status(err.status || 400).json({ error: err.message });
+      }
+      if (existing.image_url) {
+        removeImageIfLocal(existing.image_url);
+      }
+      nextImageUrl = uploadedUrl;
+    } else if (shouldRemoveImage) {
+      if (existing.image_url) {
+        removeImageIfLocal(existing.image_url);
+      }
+      nextImageUrl = null;
+    }
+
     await db
       .prepare(
         `UPDATE diary_entries
-         SET title = ?, content = ?, session_label = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         SET title = ?, content = ?, session_label = ?, image_url = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?`
       )
-      .run(nextTitle, nextContent, nextSession, entryId);
+      .run(nextTitle, nextContent, nextSession, nextImageUrl, entryId);
 
     const updated = await db
       .prepare(
@@ -1535,6 +1588,10 @@ export function createApp() {
     const isAuthor = Number(existing.author_id) === Number(req.user.id);
     if (!isAuthor) {
       return res.status(403).json({ error: 'Apenas o autor deste registro de diário pode excluí-lo.' });
+    }
+
+    if (existing.image_url) {
+      removeImageIfLocal(existing.image_url);
     }
 
     await db.prepare('DELETE FROM diary_entries WHERE id = ?').run(entryId);

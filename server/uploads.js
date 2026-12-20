@@ -163,3 +163,7 @@ export function removeAvatarIfLocal(avatarUrl) {
     }
   }
 }
+
+export const singleImageUpload = singleAvatarUpload;
+export const saveVerifiedImage = saveVerifiedAvatar;
+export const removeImageIfLocal = removeAvatarIfLocal;

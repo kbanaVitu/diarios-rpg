@@ -66,12 +66,57 @@
         </div>
 
         <div class="form-group">
+          <label class="form-label" for="diary-image">{{ t('modals.diary.imageLabel') }}</label>
+          <input
+            id="diary-image"
+            ref="fileInputRef"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            class="form-input"
+            @change="onFileSelect"
+          />
+          <div class="form-hint">
+            {{ isEditing ? t('modals.diary.imageHintEdit') : t('modals.diary.imageHintCreate') }}
+          </div>
+
+          <div v-if="previewUrl" class="diary-modal-image-preview">
+            <img :src="previewUrl" alt="Pré-visualização da imagem do diário" />
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <button
+                v-if="selectedFile"
+                type="button"
+                class="btn-archive btn-parchment btn-sm"
+                @click="clearSelectedFile"
+              >
+                <i class="fas fa-rotate-left"></i> {{ t('modals.diary.clearSelectedImageBtn') }}
+              </button>
+              <button
+                v-if="hasExistingImage && !removeImage && !selectedFile"
+                type="button"
+                class="btn-archive btn-danger-outline btn-sm"
+                @click="markImageForRemoval"
+              >
+                <i class="fas fa-trash-can"></i> {{ t('modals.diary.removeImageBtn') }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-else-if="hasExistingImage && removeImage"
+            class="form-hint"
+            style="color: var(--crimson-seal); margin-top: 0.45rem;"
+          >
+            <i class="fas fa-info-circle"></i> {{ t('modals.diary.imageMarkedForRemoval') }}
+          </div>
+        </div>
+
+        <div class="form-group">
           <label class="form-label" for="diary-content">{{ t('modals.diary.contentLabel') }}</label>
           <textarea
             id="diary-content"
             v-model="form.content"
             class="form-textarea form-textarea-manuscript"
-            rows="11"
+            rows="10"
             :placeholder="t('modals.diary.contentPlaceholder')"
             required
           ></textarea>
@@ -98,7 +143,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { apiFetch } from '../services/api.js';
 import { t } from '../i18n/index.js';
 
@@ -120,6 +165,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved']);
 
 const isEditing = computed(() => Boolean(props.entry && props.entry.id));
+const hasExistingImage = computed(() => Boolean(props.entry && props.entry.image_url));
 
 const availableCharacters = computed(() => {
   return props.characters.filter((c) => c.can_write_diary !== false);
@@ -134,33 +180,79 @@ const form = reactive({
   content: props.entry?.content || ''
 });
 
+const fileInputRef = ref(null);
+const selectedFile = ref(null);
+const localPreviewUrl = ref('');
+const removeImage = ref(false);
 const submitting = ref(false);
 const errorMsg = ref('');
+
+const previewUrl = computed(() => {
+  if (localPreviewUrl.value) return localPreviewUrl.value;
+  if (hasExistingImage.value && !removeImage.value) return props.entry.image_url;
+  return '';
+});
+
+function revokeLocalPreview() {
+  if (localPreviewUrl.value) {
+    URL.revokeObjectURL(localPreviewUrl.value);
+    localPreviewUrl.value = '';
+  }
+}
+
+function onFileSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  revokeLocalPreview();
+  selectedFile.value = file || null;
+  if (file) {
+    removeImage.value = false;
+    localPreviewUrl.value = URL.createObjectURL(file);
+  }
+}
+
+function clearSelectedFile() {
+  revokeLocalPreview();
+  selectedFile.value = null;
+  if (fileInputRef.value) {
+    fileInputRef.value.value = '';
+  }
+}
+
+function markImageForRemoval() {
+  clearSelectedFile();
+  removeImage.value = true;
+}
+
+onBeforeUnmount(revokeLocalPreview);
 
 async function handleSubmit() {
   errorMsg.value = '';
   submitting.value = true;
 
   try {
+    const fd = new FormData();
+    fd.append('title', form.title);
+    fd.append('session_label', form.session_label);
+    fd.append('content', form.content);
+
+    if (selectedFile.value) {
+      fd.append('image', selectedFile.value);
+    }
+
     if (isEditing.value) {
+      if (removeImage.value && !selectedFile.value) {
+        fd.append('remove_image', 'true');
+      }
       const res = await apiFetch(`/api/diaries/${props.entry.id}`, {
         method: 'PUT',
-        body: {
-          title: form.title,
-          session_label: form.session_label,
-          content: form.content
-        }
+        body: fd
       });
       emit('saved', res.entry);
     } else {
+      fd.append('character_id', String(form.character_id));
       const res = await apiFetch('/api/diaries', {
         method: 'POST',
-        body: {
-          character_id: Number(form.character_id),
-          title: form.title,
-          session_label: form.session_label,
-          content: form.content
-        }
+        body: fd
       });
       emit('saved', res.entry);
     }
